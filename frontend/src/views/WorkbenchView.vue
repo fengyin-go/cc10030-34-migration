@@ -60,6 +60,15 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'voyage' || meta.key === 'cargo'"
+              class="link"
+              type="button"
+              :data-testid="`detail-${row.id}`"
+              @click="openDetail(row)"
+            >
+              详情/挂货
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -77,6 +86,17 @@
           <span>{{ field }}</span>
           <input v-model="createValues[field]" :data-testid="`create-${field}`" required />
         </label>
+        <label v-if="meta.key === 'cargo'" class="create-field">
+          <span>迁移办理号（存量切换后继续装载必填）</span>
+          <input
+            v-model="createValues['迁移办理号']"
+            data-testid="create-迁移办理号"
+            placeholder="如 MB-20261128-01；装载航次填原数字编号"
+          />
+        </label>
+        <p v-if="migrationLinkResult" class="action-message" data-testid="migration-link-result">
+          {{ migrationLinkResult }}
+        </p>
         <div class="page-actions">
           <button class="btn" type="button" @click="showCreate = false">取消</button>
           <button class="btn primary" data-testid="submit-create" type="submit" :disabled="creating">
@@ -90,11 +110,48 @@
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
+
+    <div v-if="detail" class="modal-backdrop" data-testid="detail-modal">
+      <div class="modal">
+        <h3>
+          {{ detail.voyage ? '航次详情' : '装货详情' }} #{{ detail.voyage ? detail.voyage.id : detail.cargo[0]?.id }}
+        </h3>
+        <p class="page-desc">
+          车道：{{ detail.lane === 'active' ? '新进程（SQLite）' : '未切换进程' }}
+          ｜ 挂货 {{ detail.cargo_count }} 笔，合计 {{ detail.cargo_pieces }} 件
+        </p>
+        <dl class="dag-detail">
+          <template v-if="detail.voyage">
+            <dt>船舶编号</dt><dd>{{ detail.voyage['船舶编号'] ?? '—' }}</dd>
+            <dt>航线编号</dt><dd>{{ detail.voyage['航线编号'] ?? '—' }}</dd>
+            <dt>计划离港</dt><dd>{{ detail.voyage['计划离港'] ?? '—' }}</dd>
+            <dt>当前状态</dt><dd>{{ detail.voyage.status }}</dd>
+          </template>
+        </dl>
+        <table class="data-table">
+          <thead><tr><th>货物编号</th><th>品名</th><th>件数</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr v-for="item in detail.cargo" :key="String(item.id)">
+              <td>{{ item.id }}</td>
+              <td>{{ item['货物品名'] }}</td>
+              <td>{{ item['件数'] }}</td>
+              <td>{{ item.status }}</td>
+            </tr>
+            <tr v-if="!detail.cargo.length">
+              <td colspan="4" class="empty-state">该航次暂无挂货</td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="page-actions">
+          <button class="btn" type="button" @click="detail = null">关闭</button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 
 import {
   createEntry,
@@ -104,6 +161,7 @@ import {
   runAction as applyAction,
 } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
+import { loadVoyageDetail, type VoyageDetail } from '@/api/migration-service'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
@@ -115,6 +173,8 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const detail = ref<VoyageDetail | null>(null)
+const migrationLinkResult = ref('')
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -147,15 +207,38 @@ async function exportRows() {
 function openCreate() {
   createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
   errorMessage.value = ''
+  migrationLinkResult.value = ''
   showCreate.value = true
+}
+
+async function openDetail(row: EntryRow) {
+  errorMessage.value = ''
+  const voyageId = meta.key === 'voyage' ? Number(row.id) : Number(row['装载航次'])
+  if (!Number.isInteger(voyageId) || voyageId <= 0) {
+    errorMessage.value = '该记录没有可用的数字航次编号'
+    return
+  }
+  try {
+    detail.value = await loadVoyageDetail(voyageId)
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '详情读取失败'
+  }
 }
 
 async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
+  migrationLinkResult.value = ''
   try {
     const result = await createEntry(meta.key, createValues.value)
     if (!result.ok) throw new Error(result.message)
+    const link = (result.entry as Record<string, unknown> | undefined)?.migration_link
+    if (typeof link === 'string' && link) {
+      migrationLinkResult.value = `已关联迁移办理清单：${link}，装载航次按原编号核对通过`
+      await reload()
+      await nextTick()
+      return
+    }
     showCreate.value = false
     await reload()
   } catch (error) {

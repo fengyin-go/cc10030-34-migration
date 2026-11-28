@@ -3,5 +3,7 @@ WORKDIR /srv/app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
+RUN mkdir -p /srv/app/var
+ENV VOYAGE_DB_PATH=/srv/app/var/app.sqlite3
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

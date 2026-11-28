@@ -30,6 +30,7 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow & { migration_link?: string }
 }
 
 export type OverviewResult = {

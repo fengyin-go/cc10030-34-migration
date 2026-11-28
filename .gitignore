@@ -1,3 +1,6 @@
+# ===== 运行期 SQLite（库文件与 WAL） =====
+backend/var/*.sqlite3*
+
 # ===== 依赖目录 =====
 node_modules/
 **/node_modules/

@@ -5,6 +5,9 @@ services:
       - "8000:8000"
     environment:
       - APP_ENV=local
+      - VOYAGE_DB_PATH=/srv/app/var/app.sqlite3
+    volumes:
+      - voyage-db:/srv/app/var
   frontend:
     build: ./frontend
     ports:
@@ -14,3 +17,7 @@ services:
       VITE_PROXY_TARGET: http://backend:8000
     depends_on:
       - backend
+
+volumes:
+  voyage-db:
+

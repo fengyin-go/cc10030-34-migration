@@ -16,9 +16,14 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/migration.py 迁移快照/切换/回滚/清单接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
 │   ├── app/services/base.py     共享服务骨架
-│   └── app/store.py          内存数据仓库与示例数据
+│   ├── app/migration/engine.py  存量承接、幂等切换与回滚
+│   ├── app/db.py             SQLite 存量、legacy 补报日志与办理台账
+│   ├── app/store.py          按进程车道分派数据仓库
+│   └── var/app.sqlite3       本地库文件（首次启动自动建库/灌示例）
+├── docs/存量迁移办理清单.md   上线与回滚办理清单
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -45,6 +50,18 @@ npm run dev
 
 前端默认监听 `http://127.0.0.1:5173/`，dev server 不会自动打开浏览器，
 需要自己访问。`/api` 由 vite 代理到后端 `http://127.0.0.1:8000`。
+
+## 航次与货物存量迁移
+
+航次编排、货物登记的存量已从进程内存迁到 SQLite（`VOYAGE_DB_PATH` 可覆盖路径），
+其余模块仍是进程内示例数据。迁移期间用 `X-Migration-Lane: legacy|active`
+请求头区分未切换进程和新进程，未指定时按部署状态判定。
+
+- 操作页面：前端「存量迁移」导航，或接口 `/api/migration/*`
+- 办理流程、承接规则、回滚与幂等说明见 `docs/存量迁移办理清单.md`
+- 同一办理号重复执行只产生一份该航次与其名下装货，编号保持原数字编号
+- 切换后继续装载：货物登记时填「迁移办理号」，装载航次填原数字编号，
+  核对通过才落库，避免出现只有货物、没有航次的记录
 
 ## 业务模块
 

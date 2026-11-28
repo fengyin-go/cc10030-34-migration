@@ -1,4 +1,8 @@
-"""货物登记领域服务：跨模块业务链路（航次→货物、货物→舱单）校验。"""
+"""货物登记领域服务：跨模块业务链路（航次→货物、货物→舱单）校验。
+
+迁移切换后，继续装载的货物要关联迁移办理清单，并按原编号核对航次；
+核对不通过时不落库，避免出现只有货物、没有航次的记录。
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -19,6 +23,15 @@ class CargoService(BaseModuleService):
 
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]] | tuple[dict[str, Any] | None, str]:
         # 跨模块校验必须在创建条目之前执行，避免自身条目被重复计入吨位
+        from app.migration import engine
+
+        migration_batch = str(values.get("迁移办理号") or "").strip()
+        if migration_batch:
+            # 继续装载：先关联迁移办理清单并核对航次原编号，再落库。
+            try:
+                engine.check_voyage_for_batch(migration_batch, values.get("装载航次", ""))
+            except engine.MigrationRefused as exc:
+                return None, f"货物登记失败：{exc.message}"
 
         # 跨模块校验：装载航次必须存在且未完成
         voyage_id = values.get("装载航次", "")
@@ -42,4 +55,8 @@ class CargoService(BaseModuleService):
         entry, missing = super().create_entry(values)
         if entry is None:
             return None, missing
+
+        if migration_batch and entry is not None:
+            link = engine.link_loading(migration_batch, entry)
+            entry = {**entry, "migration_link": link.get("carryover")}
         return entry, []
